@@ -7,7 +7,7 @@ including the Whisper model for speech-to-text and BART for summarization.
 
 import logging
 
-# Try to import PyTorch and transformers, handle import errors gracefully
+# Import ML libraries with graceful degradation
 try:
     import torch
     from transformers import (
@@ -19,9 +19,10 @@ try:
     )
     PYTORCH_AVAILABLE = True
 except ImportError as e:
+    # Fallback to alternative processing when PyTorch/transformers unavailable
     logger = logging.getLogger(__name__)
     logger.warning(f"PyTorch/Transformers not available: {e}")
-    logger.warning("Application will run in demo mode with mock functionality")
+    logger.warning("Falling back to Google Speech Recognition API")
     PYTORCH_AVAILABLE = False
     torch = None
 
@@ -33,38 +34,44 @@ _models_cache = {}
 
 def load_models():
     """
-    Load and cache the speech-to-text and summarization models.
+    Load and cache ML models for speech-to-text and summarization.
+    
+    Uses a three-tier approach:
+    1. Full AI mode: Whisper + BART models (when PyTorch available)
+    2. Alternative mode: Google Speech API + rule-based extraction
+    3. Mock mode: Demo functionality for testing
     
     Returns:
-        dict: Dictionary containing the speech-to-text pipeline, 
-              summarization model, and tokenizer
+        dict: Model container with processing configuration
     """
-    # Return cached models if available
+    # Return cached models if already loaded
     if _models_cache:
         return _models_cache
     
-    logger.info("Loading models...")
+    logger.info("Initializing ML models...")
     
-    # Check if PyTorch is available
+    # Fallback when PyTorch/transformers not available
     if not PYTORCH_AVAILABLE:
-        logger.warning("PyTorch not available, using alternative speech recognition")
+        logger.info("Using alternative mode: Google Speech Recognition + rule-based processing")
         _models_cache.update({
             "stt": None,
-            "summary_model": None,
+            "summary_model": None, 
             "summary_tokenizer": None,
             "device": "cpu",
             "torch_dtype": None,
-            "mock_mode": False,  # Changed to False since we have alternative solution
+            "mock_mode": False,
             "alternative_mode": True
         })
         return _models_cache
     
-    # Set up device configuration
+    # Configure processing device (GPU if available, otherwise CPU)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+    logger.info(f"Using device: {device} with dtype: {torch_dtype}")
     
     try:
-        # Load speech-to-text model (Whisper)
+        # Load OpenAI Whisper model for speech-to-text transcription
+        logger.info("Loading Whisper speech-to-text model...")
         stt_model_id = "openai/whisper-small"
         stt_pipe = pipeline(
             "automatic-speech-recognition",
@@ -76,7 +83,8 @@ def load_models():
             batch_size=16,
         )
         
-        # Load summarization model (BART)
+        # Load Facebook BART model for text summarization
+        logger.info("Loading BART summarization model...")
         summary_model_id = "facebook/bart-large-cnn"
         summary_tokenizer = AutoTokenizer.from_pretrained(summary_model_id)
         summary_model = AutoModelForSeq2SeqLM.from_pretrained(

@@ -9,39 +9,41 @@ from typing import Dict, Any
 
 def display_ui(backend):
     """
-    Main UI rendering function that sets up the Streamlit interface.
+    Render the main Streamlit user interface.
+    
+    Creates a clean, intuitive interface for audio upload, processing,
+    and results display with real-time status updates.
     
     Args:
-        backend: Backend module containing all the business logic functions
+        backend: Backend service container with processing methods
     """
-    # Configure page settings
+    # Configure Streamlit page layout and appearance
     st.set_page_config(
         page_title="Meeting Notes Extractor", 
         layout="centered",
         page_icon="🎙️"
     )
     
-    # Display header and description
-    st.title("🎙️ Meeting Notes & Action Item Extractor (Local)")
+    st.title("🎙️ Meeting Notes & Action Item Extractor")
     
-    # Initialize session state for UI state management
+    # Initialize session state for processing workflow
     if 'processed' not in st.session_state:
         st.session_state.processed = False
     
-    # Validate models at startup
-    with st.spinner("Loading models (this may take a few minutes on first run)..."):
+    # Model validation with user feedback
+    with st.spinner("Initializing AI models (first run downloads may take several minutes)..."):
         try:
             is_valid, error_msg = backend.validate_models()
             if not is_valid:
-                st.error(f"❌ Failed to load models. Please check the logs.\n\nError: {error_msg}")
+                st.error(f"❌ Model loading failed: {error_msg}")
                 st.stop()
         except Exception as e:
-            st.error(f"❌ An error occurred while loading models: {str(e)}")
+            st.error(f"❌ Initialization error: {str(e)}")
             st.stop()
     
-    # Display info message about local models
-    st.info("ℹ️ This version uses local models. The first run may take a while to download the models.")
-    st.markdown("Upload a meeting audio file below. We'll transcribe it and extract key notes and tasks.")
+    # User guidance and information
+    st.info("ℹ️ This application uses local AI models for privacy and performance.")
+    st.markdown("**Upload an audio file** → **Get automatic transcription** → **Extract meeting notes & action items**")
     
     # File uploader component
     audio_file = st.file_uploader(
@@ -62,69 +64,73 @@ def display_ui(backend):
 
 def process_audio(audio_file, backend):
     """
-    Handle audio file processing and display results.
+    Process uploaded audio file through the complete pipeline.
+    
+    Handles transcription, note extraction, and result display
+    with comprehensive error handling and user feedback.
     
     Args:
-        audio_file: Uploaded audio file
-        backend: Backend module with processing functions
+        audio_file: Streamlit uploaded file object
+        backend: Backend service container
     """
-    with st.spinner("Transcribing with Whisper..."):
+    # Step 1: Audio transcription
+    with st.spinner("🎵 Transcribing audio to text..."):
         try:
-            # Load models
             models = backend.load_models()
-            
-            # Transcribe audio
             transcript_text = backend.transcribe_audio(audio_file, models)
-            st.success("✅ Transcription Complete")
+            st.success("✅ Transcription completed")
             
-            # Display transcription
+            # Display transcript for user review
             st.subheader("📝 Transcript")
-            st.text_area("Transcription", transcript_text, height=200, key="transcript_area")
+            st.text_area("Full transcript", transcript_text, height=200, key="transcript_area")
 
-            # Extract notes
-            with st.spinner("Extracting Meeting Summary and Action Items..."):
+            # Step 2: Note extraction and summarization
+            with st.spinner("🧠 Extracting meeting insights..."):
                 try:
                     notes = backend.extract_notes(transcript_text, models)
                     display_notes(notes)
                     st.session_state.processed = True
                     
                 except Exception as e:
-                    st.error(f"❌ Error during extraction: {str(e)}")
+                    st.error(f"❌ Note extraction failed: {str(e)}")
                     st.stop()
                     
         except Exception as e:
-            st.error(f"❌ Error during transcription: {str(e)}")
+            st.error(f"❌ Transcription failed: {str(e)}")
             st.stop()
 
 def display_notes(notes: Dict[str, Any]):
     """
-    Display the extracted notes in a user-friendly format.
+    Present extracted meeting insights in an organized, readable format.
+    
+    Creates expandable sections for summary and action items with
+    download functionality for record keeping.
     
     Args:
-        notes: Dictionary containing meeting summary and action items
+        notes: Structured notes containing summary and action items
     """
-    st.success("✅ Extraction Complete")
+    st.success("✅ Meeting analysis complete")
     
-    # Display meeting summary
+    # Meeting summary section
     st.subheader("📋 Meeting Summary")
-    st.markdown(notes.get("summary", "No summary available."))
+    st.markdown(notes.get("summary", "No summary generated."))
     
-    # Display action items
+    # Action items section with interactive display
     st.subheader("✅ Action Items")
     action_items = notes.get("action_items", [])
     
     if action_items:
-        for item in action_items:
-            with st.expander(f"{item.get('task', 'Untitled Task')}"):
-                st.markdown(f"**Assignee:** {item.get('assignee', 'Unassigned')}")
+        for i, item in enumerate(action_items, 1):
+            with st.expander(f"Action #{i}: {item.get('task', 'Untitled Task')}"):
+                st.markdown(f"**👤 Assignee:** {item.get('assignee', 'Unassigned')}")
                 if item.get('deadline'):
-                    st.markdown(f"**Deadline:** {item['deadline']}")
+                    st.markdown(f"**⏰ Deadline:** {item['deadline']}")
     else:
-        st.info("No action items identified in the transcript.")
+        st.info("ℹ️ No action items detected in this transcript.")
     
-    # Add download button for notes
+    # Export functionality for external use
     st.download_button(
-        "💾 Download Notes",
+        "💾 Download Meeting Notes (JSON)",
         notes_to_json(notes),
         file_name="meeting_notes.json",
         mime="application/json"
@@ -132,13 +138,13 @@ def display_notes(notes: Dict[str, Any]):
 
 def notes_to_json(notes: Dict[str, Any]) -> str:
     """
-    Convert notes dictionary to formatted JSON string.
+    Format meeting notes as pretty-printed JSON for export.
     
     Args:
-        notes: Dictionary containing notes data
+        notes: Meeting notes dictionary with summary and action items
         
     Returns:
-        str: Formatted JSON string
+        str: Human-readable JSON formatted string
     """
     import json
     return json.dumps(notes, indent=2, ensure_ascii=False)

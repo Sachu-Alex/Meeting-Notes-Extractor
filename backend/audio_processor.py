@@ -19,43 +19,47 @@ logger = logging.getLogger(__name__)
 
 def transcribe_audio(audio_file, models):
     """
-    Transcribe an audio file using Whisper model or Google Speech Recognition API as fallback.
+    Transcribe audio file to text using available transcription methods.
     
-    This function takes an audio file uploaded via Streamlit, saves it to a temporary location,
-    processes it using the local Whisper model (if available) or Google's speech recognition 
-    service as a fallback, and returns the transcribed text.
+    Intelligently selects transcription method based on available models:
+    1. Whisper model (preferred) - local AI transcription
+    2. Google Speech API (fallback) - cloud-based transcription  
+    3. Mock mode (demo) - for testing without dependencies
     
     Args:
-        audio_file (UploadedFile): Audio file object uploaded via Streamlit's file_uploader.
-                                 Should have a .getvalue() method that returns the file content.
-        models (dict): Dictionary containing loaded ML models and configurations.
+        audio_file: Streamlit uploaded file object with .getvalue() method
+        models: Dictionary containing loaded models and processing configuration
         
     Returns:
-        str: The transcribed text from the audio file.
+        str: Transcribed text from the audio file
         
     Raises:
-        ValueError: If the audio file is invalid, empty, or transcription returns no result.
-        Exception: For any other errors during the transcription process, with a
-                 descriptive error message.
+        ValueError: Invalid or empty audio file
+        Exception: Transcription processing errors
     """
-    # Check if we have a local Whisper model available
+    # Route to appropriate transcription method based on available models
     if models.get("stt") is not None and not models.get("alternative_mode", False):
-        logger.info("Using local Whisper model for transcription")
+        logger.info("Using Whisper model for transcription")
         return _transcribe_with_whisper(audio_file, models)
     elif models.get("alternative_mode", False):
-        logger.info("Using Google Speech Recognition API for transcription")
+        logger.info("Using Google Speech Recognition API")
         return _transcribe_with_google(audio_file, models)
     elif models.get("mock_mode", False):
-        logger.warning("Running in demo mode - returning mock transcription")
-        return "This is a demo transcription. In the full version, this would be the actual transcribed text from your audio file. The PyTorch installation needs to be fixed to enable real speech-to-text functionality."
+        logger.warning("Demo mode active - returning mock transcription")
+        return "This is a demo transcription. Install PyTorch and transformers for full AI functionality."
     else:
         logger.error("No transcription method available")
-        raise Exception("No transcription service available. Please check your configuration.")
+        raise Exception("No transcription service configured. Check your installation.")
 
 def _transcribe_with_whisper(audio_file, models):
-    """Transcribe audio using the local Whisper model."""
+    """
+    Transcribe audio using local Whisper model with automatic cleanup.
+    
+    Handles temporary file creation, audio format conversion, 
+    and automatic resource cleanup after processing.
+    """
     if not audio_file or audio_file.getvalue() is None:
-        logger.error("No audio file provided or file is empty")
+        logger.error("Invalid audio file provided")
         raise ValueError("Please provide a valid audio file")
     
     try:
@@ -64,21 +68,19 @@ def _transcribe_with_whisper(audio_file, models):
             tmp_path = tmp.name
             logger.info(f"Saved audio to temporary file: {tmp_path}")
         
-        # Convert audio to the format expected by Whisper
+        # Convert audio to Whisper-compatible format (16kHz, mono)
         try:
             audio = AudioSegment.from_file(tmp_path)
-            audio = audio.set_frame_rate(16000).set_channels(1)
+            audio = audio.set_frame_rate(16000).set_channels(1)  # Whisper optimized format
             wav_path = tmp_path.replace('.wav', '_converted.wav')
             audio.export(wav_path, format="wav")
-            logger.info(f"Converted audio to WAV format: {wav_path}")
+            logger.info("Audio converted to 16kHz mono WAV")
         except Exception as e:
-            logger.warning(f"Audio conversion failed, trying original file: {str(e)}")
+            logger.warning(f"Audio conversion failed, using original: {str(e)}")
             wav_path = tmp_path
         
-        # Load audio for Whisper
+        # Load audio data and run Whisper transcription
         audio_array, sample_rate = librosa.load(wav_path, sr=16000)
-        
-        # Transcribe using Whisper
         stt_pipe = models["stt"]
         result = stt_pipe(audio_array)
         transcript = result["text"]
@@ -96,21 +98,26 @@ def _transcribe_with_whisper(audio_file, models):
         return _transcribe_with_google(audio_file, models)
         
     finally:
-        # Clean up temporary files
+        # Cleanup temporary files to prevent storage accumulation
         try:
             if 'tmp_path' in locals() and os.path.exists(tmp_path):
                 os.unlink(tmp_path)
-                logger.info(f"Cleaned up temporary file: {tmp_path}")
+                logger.debug("Cleaned up temporary audio file")
             if 'wav_path' in locals() and wav_path != tmp_path and os.path.exists(wav_path):
                 os.unlink(wav_path)
-                logger.info(f"Cleaned up converted file: {wav_path}")
+                logger.debug("Cleaned up converted audio file")
         except Exception as e:
-            logger.error(f"Error cleaning up temporary files: {str(e)}")
+            logger.error(f"Cleanup failed: {str(e)}")
 
 def _transcribe_with_google(audio_file, models):
-    """Transcribe audio using Google Speech Recognition API."""
+    """
+    Transcribe audio using Google Speech Recognition API (cloud-based fallback).
+    
+    Provides reliable transcription when local AI models are unavailable.
+    Requires internet connection for Google's cloud service.
+    """
     if not audio_file or audio_file.getvalue() is None:
-        logger.error("No audio file provided or file is empty")
+        logger.error("Invalid audio file provided")
         raise ValueError("Please provide a valid audio file")
     
     try:

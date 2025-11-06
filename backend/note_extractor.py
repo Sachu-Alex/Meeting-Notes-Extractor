@@ -12,51 +12,44 @@ logger = logging.getLogger(__name__)
 
 def extract_notes(transcript: str, models: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Extract structured notes from a transcript using a BART model.
+    Extract structured meeting notes from transcript using available processing methods.
+    
+    Processing hierarchy:
+    1. AI-powered: BART model for summarization + rule-based action extraction
+    2. Alternative: Rule-based summarization and action extraction  
+    3. Mock: Demo data for testing purposes
     
     Args:
-        transcript: The transcribed text to analyze
-        models: Dictionary containing loaded models and configurations
+        transcript: Transcribed meeting text to analyze
+        models: Model configuration dictionary
         
     Returns:
-        dict: Dictionary containing the summary and action items
+        dict: Structured notes with 'summary' and 'action_items' keys
     """
     try:
-        # Check if we're in alternative mode (PyTorch not available, but using Google API)
+        # Route to appropriate processing method
         if models.get("alternative_mode", False):
-            logger.info("Using rule-based note extraction (PyTorch not available)")
-            # Use rule-based extraction for summary and action items
+            logger.info("Using rule-based note extraction")
             summary = generate_rule_based_summary(transcript)
             action_items = extract_action_items(transcript)
+            return {"summary": summary, "action_items": action_items}
             
-            return {
-                "summary": summary,
-                "action_items": action_items
-            }
         elif models.get("mock_mode", False):
-            logger.warning("Running in demo mode - returning mock notes")
+            logger.warning("Demo mode - returning sample notes")
             return {
-                "summary": "This is a demo summary. In the full version, this would be an AI-generated summary of your meeting transcript using BART model.",
+                "summary": "Demo summary: Install PyTorch and transformers for full AI functionality.",
                 "action_items": [
-                    {
-                        "task": "Fix PyTorch installation to enable full functionality",
-                        "assignee": "Developer",
-                        "deadline": "ASAP"
-                    },
-                    {
-                        "task": "Test the application with real audio files",
-                        "assignee": "User",
-                        "deadline": "After PyTorch fix"
-                    }
+                    {"task": "Install required dependencies", "assignee": "Developer", "deadline": "ASAP"},
+                    {"task": "Test with real audio files", "assignee": "User", "deadline": "After setup"}
                 ]
             }
         
-        # Get models and configurations
+        # Use BART model for AI-powered summarization
         model = models["summary_model"]
         tokenizer = models["summary_tokenizer"]
         device = models["device"]
         
-        # Generate summary using BART
+        # Generate intelligent summary using BART transformer
         inputs = tokenizer(
             f"summarize: {transcript}",
             max_length=1024,
@@ -66,22 +59,17 @@ def extract_notes(transcript: str, models: Dict[str, Any]) -> Dict[str, Any]:
         
         summary_ids = model.generate(
             inputs["input_ids"],
-            max_length=150,
-            min_length=50,
-            length_penalty=2.0,
-            num_beams=4,
-            early_stopping=True
+            max_length=150,           # Concise summary length
+            min_length=50,            # Ensure meaningful content
+            length_penalty=2.0,       # Encourage proper length
+            num_beams=4,             # Beam search for quality
+            early_stopping=True       # Stop when complete
         )
         
         summary = tokenizer.decode(summary_ids[0], skip_special_tokens=True)
-        
-        # Extract action items using rule-based approach
         action_items = extract_action_items(transcript)
         
-        return {
-            "summary": summary,
-            "action_items": action_items
-        }
+        return {"summary": summary, "action_items": action_items}
         
     except Exception as e:
         logger.error(f"Error in note extraction: {str(e)}", exc_info=True)
@@ -117,29 +105,30 @@ def generate_rule_based_summary(transcript: str) -> str:
 
 def extract_action_items(transcript: str) -> List[Dict[str, str]]:
     """
-    Extract action items from transcript using rule-based approach.
+    Extract action items using pattern matching and keyword analysis.
+    
+    Identifies tasks, assignees, and deadlines from conversational text
+    using linguistic patterns and common meeting terminology.
     
     Args:
-        transcript: The transcribed text to analyze
+        transcript: Meeting transcript text to analyze
         
     Returns:
-        list: List of action items with task, assignee, and deadline
+        list: Action items with task, assignee, and deadline fields
     """
     action_items = []
-    
-    # Split into sentences and look for action indicators
     sentences = [s.strip() for s in transcript.split('.') if s.strip()]
     
-    # Keywords that might indicate an action item
+    # Keywords indicating actionable items
     action_keywords = [
         'need to', 'should', 'must', 'will', 'action item', 
         'todo', 'to do', 'assign', 'follow up', 'next steps'
     ]
     
-    # Person indicators that might be assignees
+    # Person/role indicators for assignee detection
     person_indicators = ['I', 'we', 'you', 'team', 'everyone']
     
-    # Time indicators that might be deadlines
+    # Temporal indicators for deadline extraction
     time_indicators = ['today', 'tomorrow', 'next week', 'by', 'before', 'after']
     
     for sentence in sentences:
